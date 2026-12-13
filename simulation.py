@@ -11,6 +11,7 @@ Konzepte:
 """
 
 import copy
+from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
@@ -52,6 +53,14 @@ DEFAULT_FEED = {
     "pfas_lang": 2943.0,    # ng/L
     "csb": 755.0,           # mg/L
 }
+
+
+class Strom(NamedTuple):
+    """Volumenstrom in m³/h, PFAS in ng/L und CSB in mg/L."""
+    q: float
+    pfas20: float
+    pfas4: float
+    csb: float
 
 
 def standard_parameter():
@@ -392,4 +401,30 @@ def simuliere(p):
         "kosten_gesamt_eur_a": kosten_gesamt_eur_a,
     }
 
-    return {"df": df, "kenn": kenn}
+    # Bereits berechnete Teilströme für Fließbild und Vergleich bereitstellen.
+    roh = Strom(q_feed, c_pfas20_0, c_pfas4_0, c_csb_0)
+    produkt = Strom(q_prod, c_pfas20_end, c_pfas4_end, c_csb_end)
+    stroeme = {"Zulauf": roh, "Endwasser": produkt}
+    stufen = {}
+    zulauf = roh
+    if "nf" in konzept:
+        perm = Strom(q_nf_perm, c_pfas20_perm, c_pfas4_perm, c_csb_perm)
+        konz = Strom(q_nf_konz, c_pfas20_konz, c_pfas4_konz, c_csb_konz)
+        stroeme.update({"NF-Permeat": perm, "NF-Konzentrat": konz})
+        stufen["NF"] = (zulauf, perm, p["nf_sec_kwh_m3_perm"])
+        zulauf = konz
+    if "fcdi" in konzept:
+        dil = Strom(q_fcdi_dil, c_pfas20_dil, c_pfas4_dil, c_csb_dil)
+        # Für das FCDI-Konzentrat liefert der Rechenkern nur den Volumenstrom.
+        stroeme["FCDI-Diluat"] = dil
+        stroeme["FCDI-Konzentrat"] = Strom(q_fcdi_konz, np.nan, np.nan, np.nan)
+        stufen["FCDI"] = (zulauf, dil, p["fcdi_sec_kwh_m3_dil"])
+        # Die bestehende ADS-Rechnung verwendet die Konzentrationen des Diluats.
+        zulauf = dil._replace(q=q_fcdi_konz)
+    if "ads" in konzept:
+        ablauf = produkt if konzept == "ads" else Strom(
+            q_ads, c_pfas20_ads, c_pfas4_ads, c_csb_ads)
+        stroeme["ADS-Ablauf"] = ablauf
+        stufen["ADS"] = (zulauf, ablauf, 0.0)
+
+    return {"df": df, "kenn": kenn, "stroeme": stroeme, "stufen": stufen}
