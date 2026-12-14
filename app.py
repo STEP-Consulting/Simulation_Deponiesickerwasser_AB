@@ -168,7 +168,6 @@ KONZEPT_LABELS = {
     "nf_fcdi": "NF + FCDI",
     "nf_fcdi_ads": "NF + FCDI + ADS",
 }
-}
 
 
 # =========================================================
