@@ -573,7 +573,6 @@ with svg_placeholder.container():
 tab_ein, tab_vgl, tab_ads = st.tabs([
     "Einzelkonzept",
     "Konzeptvergleich",
-    "Freundlich-Isothermen",
 ])
 
 
@@ -767,35 +766,8 @@ with tab_vgl:
 # 18. TAB: FREUNDLICH-ISOTHERMEN
 # =========================================================
 
-with tab_ads:
-    st.subheader("Freundlich-Adsorptionsmodell (PFAS)")
 
-    ce_wert = st.slider(
-        "Gleichgewichtskonzentration Ce (ng/L)",
-        min_value=100.0,
-        max_value=5000.0,
-        value=1000.0,
-        step=100.0,
-    )
 
-    try:
-        df_freundlich = sim.berechne_freundlich_tabelle(ce_wert)
-
-        if isinstance(df_freundlich, pd.DataFrame) and not df_freundlich.empty:
-            num_cols_f = df_freundlich.select_dtypes(include=[np.number]).columns
-            df_f_anzeige = df_freundlich.copy()
-            df_f_anzeige[num_cols_f] = df_f_anzeige[num_cols_f].round(2)
-
-            st.dataframe(
-                df_f_anzeige,
-                width="stretch",
-                hide_index=True,
-            )
-        else:
-            st.info("Keine Daten für die Freundlich-Isothermen vorhanden.")
-
-    except Exception as e:
-        st.error(f"Fehler bei der Berechnung der Freundlich-Isothermen: {e}")
 
 
 # =========================================================
