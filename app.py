@@ -770,7 +770,6 @@ with st.expander("Bedienung & Modellübersicht", expanded=False):
     **Registerkarten:**
     - Einzelkonzept
     - Konzeptvergleich
-    - Freundlich-Isothermen
     """)
 
 
@@ -810,16 +809,6 @@ with st.sidebar.expander("Zulaufkonzentrationen", expanded=True):
                    "Das Modell verwendet jede Eingabe separat.")
     if feed["pfas_4"] > feed["pfas_20"]:
         st.warning("PFAS-4 ist eine Teilmenge von PFAS-20. Bitte die Eingaben prüfen.")
-
-with st.sidebar.expander("Rückhalte aus Laborversuchen", expanded=False):
-    st.caption("NF (Modul B) und FCDI (Realwasser). Die prozentualen "
-               "Rückhalte bleiben bei geändertem Zulauf konstant.")
-    zeilen = ["| Parameter | NF (%) | FCDI (%) |", "|:---|---:|---:|"]
-    for _, stoff, name, _, _ in stoffe:
-        nf = fmt_de(p_basis[f"nf_ret_{stoff}"], 3)
-        fcdi = fmt_de(p_basis[f"fcdi_ret_{stoff}"], 3)
-        zeilen.append(f"| {name} | {nf} | {fcdi} |")
-    st.markdown("\n".join(zeilen))
 
 # =========================================================
 # 8. SIDEBAR: MENGENSTRÖME UND ENERGIE
@@ -903,10 +892,9 @@ with svg_placeholder.container():
 # 15. REGISTERKARTEN
 # =========================================================
 
-tab_ein, tab_vgl, tab_ads = st.tabs([
+tab_ein, tab_vgl = st.tabs([
     "Einzelkonzept",
     "Konzeptvergleich",
-    "Freundlich-Isothermen",
 ])
 
 
@@ -1090,43 +1078,3 @@ with tab_vgl:
             file_name="deponie_konzeptvergleich.csv",
             mime="text/csv",
         )
-
-
-# =========================================================
-# 18. TAB: FREUNDLICH-ISOTHERMEN
-# =========================================================
-
-with tab_ads:
-    st.subheader("Freundlich-Adsorptionsmodell (PFAS)")
-
-    ce_wert = st.slider(
-        "Gleichgewichtskonzentration Ce (ng/L)",
-        min_value=100.0,
-        max_value=5000.0,
-        value=1000.0,
-        step=100.0,
-    )
-
-    try:
-        df_freundlich = berechne_freundlich_tabelle(ce_wert)
-
-        if isinstance(df_freundlich, pd.DataFrame) and not df_freundlich.empty:
-            num_cols_f = df_freundlich.select_dtypes(include=[np.number]).columns
-            df_f_anzeige = df_freundlich.copy()
-            df_f_anzeige[num_cols_f] = df_f_anzeige[num_cols_f].round(2)
-
-            st.dataframe(
-                df_f_anzeige,
-                width="stretch",
-                hide_index=True,
-            )
-        else:
-            st.info("Keine Daten für die Freundlich-Isothermen vorhanden.")
-
-    except Exception as e:
-        st.error(f"Fehler bei der Berechnung der Freundlich-Isothermen: {e}")
-
-
-# =========================================================
-# ENDE DER ANWENDUNG
-# =========================================================
