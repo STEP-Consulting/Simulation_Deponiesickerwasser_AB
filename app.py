@@ -570,7 +570,7 @@ with svg_placeholder.container():
 # 15. REGISTERKARTEN
 # =========================================================
 
-tab_ein, tab_vgl, tab_ads = st.tabs([
+tab_ein, tab_vgl = st.tabs([
     "Einzelkonzept",
     "Konzeptvergleich",
 ])
