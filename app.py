@@ -363,10 +363,8 @@ konzept = st.sidebar.radio(
 
 with st.sidebar.expander("Mengenströme & Energie", expanded=True):
     q_feed = st.slider("Zulaufvolumenstrom Q_Feed (m³/h)", 1.0, 100.0, 10.0, 1.0)
-    nf_ausbeute = st.slider("NF-Ausbeute Y_NF", 0.20, 0.90, 0.50, 0.05)
+    nf_ausbeute = 0.50
     fcdi_ausbeute = st.slider("FCDI-Ausbeute Y_FCDI", 0.20, 0.90, 0.50, 0.05)
-    nf_sec = st.number_input("Spez. Energie NF (kWh/m³ Permeat)", 0.0, 10.0, 0.4074, 0.05)
-    fcdi_sec = st.number_input("Spez. Energie FCDI (kWh/m³ Diluat)", 0.0, 20.0, 2.542, 0.1)
 
 
 # =========================================================
@@ -384,13 +382,13 @@ with st.sidebar.expander("Rückhalte & Aktivkohle (ADS)", expanded=False):
 
 
 # =========================================================
-# 10. SIDEBAR: KOSTEN
+# 10. SIDEBAR: ENERGIE- UND KOSTENANNAHMEN
 # =========================================================
 
-with st.sidebar.expander("Kostenannahmen", expanded=False):
+with st.sidebar.expander("Energie & Kostenannahmen", expanded=False):
+    eta_pumpe = st.slider("Pumpenwirkungsgrad (%)", 60, 90, 75, 1) / 100.0
     strompreis = st.number_input("Strompreis (€/kWh)", 0.05, 1.00, 0.18, 0.01)
     gak_preis = st.number_input("GAK-/AK-Preis (€/kg)", 0.20, 15.00, 2.00, 0.10)
-
 
 # =========================================================
 # 11 & 14. PLATZHALTER FÜR REIHENFOLGE: ERST FLIESSBILD, DANN EINGABE
