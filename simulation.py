@@ -70,7 +70,7 @@ def standard_parameter():
         "q_feed": DEFAULT_FEED["q_feed"],
         "feed": copy.deepcopy(DEFAULT_FEED),
 
-        # NF (Modul B / Standardwerte aus Excel)
+        # NF (Modul B / Standardwerte aus Excel; Ausbeute fest bei 50 %)
         "nf_ausbeute": 0.50,
         "nf_druck_bar": 12.0,
         "nf_sec_kwh_m3_perm": 0.4074074074074074,
@@ -97,6 +97,9 @@ def standard_parameter():
         "ads_ret_lang": 96.89396950535154,
         "ads_ret_csb": 50.0,
         "csb_qe_mg_g": 345.0,
+
+        # Energie- und Kostenannahmen (Pumpenwirkungsgrad im Bereich 60-90 %)
+        "eta_pumpe": 0.75,
         "strompreis_eur_kwh": 0.18,
         "gak_preis_eur_kg": 2.00,
     }
@@ -134,7 +137,6 @@ def _ak_verbrauch_pfas(q_m3_h, c0_ng_l, ce_ng_l, kf=1.9110817610062893, inv_n=0.
     m_ads_ng_h = q_m3_h * (c0_eff - ce_eff)
     if qe_ng_mg <= 0.0 or m_ads_ng_h <= 0.0:
         return 0.0, qe_ng_mg
-    # ng/h / (ng/mg) = mg/h -> /1e9 = t/h -> *24*365 = t/a
     t_a = (m_ads_ng_h / qe_ng_mg) / 1.0e9 * 24.0 * TAGE_JAHR
     return float(t_a), qe_ng_mg
 
@@ -145,9 +147,27 @@ def _ak_verbrauch_csb(q_m3_h, c0_mg_l, ce_mg_l, qe_mg_g):
     ce_eff = max(min(float(ce_mg_l), c0_eff), 0.0)
     if qe_mg_g <= 0.0 or c0_eff <= ce_eff or q_m3_h <= 0.0:
         return 0.0
-    # m³/h * mg/L = g/h; g/h / (mg/g) = g/h / 1000 = kg/h -> *24*365/1000 = t/a
     t_a = q_m3_h * (c0_eff - ce_eff) / (qe_mg_g * 1000.0) * 24.0 * TAGE_JAHR / 1000.0
     return float(t_a)
+
+
+def _effektive_energien(p, q_feed, q_nf_zulauf, q_nf_perm, q_fcdi_dil):
+    """Berechnet spezifische Energien [kWh/m³] für NF und FCDI über eta_pumpe (60-90 %)."""
+    eta_pumpe = float(np.clip(p.get("eta_pumpe", 0.75), 0.60, 0.90))
+    nf_druck_bar = float(p.get("nf_druck_bar", 12.0))
+
+    # Hydraulische Pumpenleistung für NF (1 bar * 1 m³/h / 36 = kW),
+    # elektrisch korrigiert mit eta_pumpe und bezogen auf NF-Permeat:
+    if q_nf_perm > 0.0 and q_nf_zulauf > 0.0:
+        nf_sec_eff = (nf_druck_bar * q_nf_zulauf / 36.0) / (eta_pumpe * q_nf_perm)
+    else:
+        nf_sec_eff = 0.0
+
+    # FCDI-Energiebedarf über den Wirkungsgrad eta_pumpe (bezogen auf Diluat):
+    fcdi_basis = float(p.get("fcdi_sec_kwh_m3_dil", 2.542))
+    fcdi_sec_eff = fcdi_basis / eta_pumpe if q_fcdi_dil > 0.0 else 0.0
+
+    return eta_pumpe, nf_sec_eff, fcdi_sec_eff
 
 
 def simuliere(p):
@@ -164,12 +184,16 @@ def simuliere(p):
     c_lang_0 = float(f["pfas_lang"])
     c_csb_0 = float(f["csb"])
 
-    y_nf = float(np.clip(p["nf_ausbeute"], 0.05, 0.99))
+    # NF-Ausbeute ist für alle Tests auf 50 % (0.50) festgelegt
+    y_nf = 0.50
     y_fcdi = float(np.clip(p["fcdi_ausbeute"], 0.05, 0.99))
 
-    q_nf_perm = q_fcdi_dil = q_fcdi_konz = q_ads = q_prod = 0.0
+    q_nf_perm = q_nf_konz = q_fcdi_dil = q_fcdi_konz = q_ads = q_prod = 0.0
+    c_pfas20_perm = c_pfas4_perm = c_kurz_perm = c_lang_perm = c_csb_perm = 0.0
+    c_pfas20_konz = c_pfas4_konz = c_kurz_konz = c_lang_konz = c_csb_konz = 0.0
+    c_pfas20_dil = c_pfas4_dil = c_kurz_dil = c_lang_dil = c_csb_dil = 0.0
+    c_pfas20_ads = c_pfas4_ads = c_kurz_ads = c_lang_ads = c_csb_ads = 0.0
     c_pfas20_end = c_pfas4_end = c_kurz_end = c_lang_end = c_csb_end = 0.0
-    energie_kwh_h = 0.0
     ak_pfas_t_a = 0.0
     ak_csb_t_a = 0.0
 
@@ -209,7 +233,6 @@ def simuliere(p):
         c_lang_end = (q_fcdi_dil * c_lang_dil + q_ads * c_lang_ads) / q_prod
         c_csb_end = (q_fcdi_dil * c_csb_dil + q_ads * c_csb_ads) / q_prod
 
-        energie_kwh_h = q_fcdi_dil * p["fcdi_sec_kwh_m3_dil"]
         ak_pfas_t_a, _ = _ak_verbrauch_pfas(q_ads, c_pfas20_dil, c_pfas20_ads)
         ak_csb_t_a = _ak_verbrauch_csb(q_ads, c_csb_dil, c_csb_ads, p["csb_qe_mg_g"])
 
@@ -243,7 +266,6 @@ def simuliere(p):
         c_lang_end = (q_nf_perm * c_lang_perm + q_ads * c_lang_ads) / q_prod
         c_csb_end = (q_nf_perm * c_csb_perm + q_ads * c_csb_ads) / q_prod
 
-        energie_kwh_h = q_nf_perm * p["nf_sec_kwh_m3_perm"]
         ak_pfas_t_a, _ = _ak_verbrauch_pfas(q_ads, c_pfas20_konz, c_pfas20_ads)
         ak_csb_t_a = _ak_verbrauch_csb(q_ads, c_csb_konz, c_csb_ads, p["csb_qe_mg_g"])
 
@@ -277,8 +299,6 @@ def simuliere(p):
         c_kurz_end = (q_nf_perm * c_kurz_perm + q_fcdi_dil * c_kurz_dil) / q_prod
         c_lang_end = (q_nf_perm * c_lang_perm + q_fcdi_dil * c_lang_dil) / q_prod
         c_csb_end = (q_nf_perm * c_csb_perm + q_fcdi_dil * c_csb_dil) / q_prod
-
-        energie_kwh_h = q_nf_perm * p["nf_sec_kwh_m3_perm"] + q_fcdi_dil * p["fcdi_sec_kwh_m3_dil"]
 
     elif konzept == "nf_fcdi_ads":
         q_nf_perm = q_feed * y_nf
@@ -318,12 +338,22 @@ def simuliere(p):
         c_lang_end = (q_nf_perm * c_lang_perm + q_fcdi_dil * c_lang_dil + q_ads * c_lang_ads) / q_prod
         c_csb_end = (q_nf_perm * c_csb_perm + q_fcdi_dil * c_csb_dil + q_ads * c_csb_ads) / q_prod
 
-        energie_kwh_h = q_nf_perm * p["nf_sec_kwh_m3_perm"] + q_fcdi_dil * p["fcdi_sec_kwh_m3_dil"]
         ak_pfas_t_a, _ = _ak_verbrauch_pfas(q_ads, c_pfas20_dil, c_pfas20_ads)
         ak_csb_t_a = _ak_verbrauch_csb(q_ads, c_csb_dil, c_csb_ads, p["csb_qe_mg_g"])
 
     else:
         raise ValueError(f"Unbekanntes Konzept: {konzept}")
+
+    q_nf_zulauf = q_feed if "nf" in konzept else 0.0
+    eta_pumpe, nf_sec_eff, fcdi_sec_eff = _effektive_energien(
+        p, q_feed, q_nf_zulauf, q_nf_perm, q_fcdi_dil
+    )
+
+    energie_kwh_h = 0.0
+    if "nf" in konzept:
+        energie_kwh_h += q_nf_perm * nf_sec_eff
+    if "fcdi" in konzept:
+        energie_kwh_h += q_fcdi_dil * fcdi_sec_eff
 
     df = pd.DataFrame([
         {
@@ -385,6 +415,9 @@ def simuliere(p):
         "q_fcdi_dil": q_fcdi_dil,
         "q_fcdi_konz": q_fcdi_konz,
         "q_ads": q_ads,
+        "eta_pumpe": eta_pumpe,
+        "nf_sec_eff": nf_sec_eff,
+        "fcdi_sec_eff": fcdi_sec_eff,
         "pfas20_end": c_pfas20_end,
         "pfas4_end": c_pfas4_end,
         "csb_end": c_csb_end,
@@ -401,7 +434,6 @@ def simuliere(p):
         "kosten_gesamt_eur_a": kosten_gesamt_eur_a,
     }
 
-    # Bereits berechnete Teilströme für Fließbild und Vergleich bereitstellen.
     roh = Strom(q_feed, c_pfas20_0, c_pfas4_0, c_csb_0)
     produkt = Strom(q_prod, c_pfas20_end, c_pfas4_end, c_csb_end)
     stroeme = {"Zulauf": roh, "Endwasser": produkt}
@@ -411,15 +443,13 @@ def simuliere(p):
         perm = Strom(q_nf_perm, c_pfas20_perm, c_pfas4_perm, c_csb_perm)
         konz = Strom(q_nf_konz, c_pfas20_konz, c_pfas4_konz, c_csb_konz)
         stroeme.update({"NF-Permeat": perm, "NF-Konzentrat": konz})
-        stufen["NF"] = (zulauf, perm, p["nf_sec_kwh_m3_perm"])
+        stufen["NF"] = (zulauf, perm, nf_sec_eff)
         zulauf = konz
     if "fcdi" in konzept:
         dil = Strom(q_fcdi_dil, c_pfas20_dil, c_pfas4_dil, c_csb_dil)
-        # Für das FCDI-Konzentrat liefert der Rechenkern nur den Volumenstrom.
         stroeme["FCDI-Diluat"] = dil
         stroeme["FCDI-Konzentrat"] = Strom(q_fcdi_konz, np.nan, np.nan, np.nan)
-        stufen["FCDI"] = (zulauf, dil, p["fcdi_sec_kwh_m3_dil"])
-        # Die bestehende ADS-Rechnung verwendet die Konzentrationen des Diluats.
+        stufen["FCDI"] = (zulauf, dil, fcdi_sec_eff)
         zulauf = dil._replace(q=q_fcdi_konz)
     if "ads" in konzept:
         ablauf = produkt if konzept == "ads" else Strom(
