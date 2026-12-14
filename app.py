@@ -1,23 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Streamlit-Oberfläche: Deponiesickerwasser-Simulation
-Verfahren: NF, FCDI, ADS und kombinierte Konzepte
-
-Rechenkern: simulation.py
-"""
-
-import hmac
-import os
-from html import escape
-
-import numpy as np
-import pandas as pd
-import plotly.graph_objects as go
-import streamlit as st
-
-import simulation as sim
-
-
 # =========================================================
 # 1. SEITENEINSTELLUNGEN
 # =========================================================
@@ -60,21 +40,32 @@ st.markdown(
         padding-bottom: 3rem;
     }
 
-.page-header {padding:16px 22px;background:linear-gradient(110deg,#eaf6f6,#f3f8fc);
-            color:#345365;border-radius:12px;margin-bottom:6px}
-.page-header h1 {color:#153b50;font-size:1.9rem;letter-spacing:-.03em;padding:4px 0}
-.page-header small {color:#146e71;letter-spacing:.11em;font-weight:700}
-
+    .page-header {
+        padding: 16px 22px;
+        background: linear-gradient(110deg, #eaf6f6, #f3f8fc);
+        color: #345365;
+        border-radius: 12px;
+        margin-bottom: 6px;
+    }
+    .page-header h1 {
+        color: #153b50;
+        font-size: 1.9rem;
+        letter-spacing: -.03em;
+        padding: 4px 0;
+    }
+    .page-header small {
+        color: #146e71;
+        letter-spacing: .11em;
+        font-weight: 700;
+    }
 
     @media (max-width: 768px) {
         .block-container {
             padding-top: 3rem;
         }
-
         .page-header {
             padding: 19px;
         }
-
         .page-header h1 {
             font-size: 1.6rem;
         }
@@ -83,6 +74,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
 
 # =========================================================
 # 2. PASSWORTSCHUTZ
@@ -144,22 +136,14 @@ def fmt_de(wert, stellen=1):
     """Deutsche Zahlenformatierung."""
     if wert is None:
         return "–"
-
     try:
         wert = float(wert)
     except (TypeError, ValueError):
         return "–"
-
     if not np.isfinite(wert):
         return "–"
-
     text = f"{wert:,.{stellen}f}"
-    return (
-        text
-        .replace(",", "X")
-        .replace(".", ",")
-        .replace("X", ".")
-    )
+    return text.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def sichere_kennzahl(kenn, schluessel, standard=0.0):
@@ -183,6 +167,7 @@ KONZEPT_LABELS = {
     "nf_ads": "NF + ADS",
     "nf_fcdi": "NF + FCDI",
     "nf_fcdi_ads": "NF + FCDI + ADS",
+}
 }
 
 
