@@ -130,26 +130,27 @@ def berechne_freundlich_tabelle(ce_ng_l=1000.0):
 
 
 def _ak_verbrauch_pfas(q_m3_h, c0_ng_l, ce_ng_l, kf=1.9110817610062893, inv_n=0.39879559748427673):
-    """AK-Verbrauch [t/a] für PFAS analog zur Excel-Berechnung."""
+    """AK-Verbrauch [t/a] für PFAS."""
     c0_eff = max(float(c0_ng_l), 0.0)
     ce_eff = max(min(float(ce_ng_l), c0_eff), 0.0)
     qe_ng_mg = freundlich_beladung_ng_mg(ce_eff, kf, inv_n)
-    m_ads_ng_h = q_m3_h * (c0_eff - ce_eff)
+    m_ads_ng_h = q_m3_h * 1000.0 * (c0_eff - ce_eff)  # L/h * ng/L
     if qe_ng_mg <= 0.0 or m_ads_ng_h <= 0.0:
         return 0.0, qe_ng_mg
     # ng/h / (ng/mg) = mg/h -> /1e9 = t/h -> *24*365 = t/a
-    t_a = (m_ads_ng_h / qe_ng_mg) / 1.0e9 * 24.0 * TAGE_JAHR
+    t_a = (m_ads_ng_h / qe_ng_mg) * BETRIEBSSTUNDEN_JAHR / 1.0e9
     return float(t_a), qe_ng_mg
 
 
 def _ak_verbrauch_csb(q_m3_h, c0_mg_l, ce_mg_l, qe_mg_g):
-    """AK-Verbrauch [t/a] für CSB analog zur Excel-Berechnung."""
+    """AK-Verbrauch [t/a] für CSB."""
     c0_eff = max(float(c0_mg_l), 0.0)
     ce_eff = max(min(float(ce_mg_l), c0_eff), 0.0)
     if qe_mg_g <= 0.0 or c0_eff <= ce_eff or q_m3_h <= 0.0:
         return 0.0
-    # m³/h * mg/L = g/h; g/h / (mg/g) = g/h / 1000 = kg/h -> *24*365/1000 = t/a
-    t_a = q_m3_h * (c0_eff - ce_eff) / (qe_mg_g * 1000.0) * 24.0 * TAGE_JAHR / 1000.0
+    m_ads_mg_h = q_m3_h * 1000.0 * (c0_eff - ce_eff)  # L/h * mg/L
+    # Die Beladung in mg/g liefert den Kohlebedarf in g/h.
+    t_a = (m_ads_mg_h / qe_mg_g) * BETRIEBSSTUNDEN_JAHR / 1.0e6
     return float(t_a)
 
 
@@ -939,7 +940,7 @@ with tab_ein:
 
     m5.metric(
         "Gesamtkosten",
-        f"{fmt_de(sichere_kennzahl(kenn, 'kosten_gesamt_m3'), 2)} €/m³",
+        f"{fmt_de(sichere_kennzahl(kenn, 'kosten_gesamt_m3'), 3)} €/m³",
     )
 
     st.subheader("Stoffbilanz und Simulationsergebnisse")
@@ -1056,7 +1057,7 @@ with tab_vgl:
         df_vgl = pd.DataFrame(vgl_rows)
         ansicht = df_vgl.copy()
         for spalte in df_vgl.columns[2:]:
-            stellen = 3 if spalte == "SEC [kWh/m³]" else 2
+            stellen = 3 if spalte in ("SEC [kWh/m³]", "Kosten [€/m³]") else 2
             ansicht[spalte] = df_vgl[spalte].map(lambda wert: fmt_de(wert, stellen))
         gesamt = ansicht.index[ansicht["Stufe"] == "Gesamt"]
         tabelle = ansicht.style.set_properties(
