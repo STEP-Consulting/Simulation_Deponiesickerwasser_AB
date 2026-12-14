@@ -76,7 +76,8 @@ def standard_parameter():
         # NF (Modul B / Standardwerte aus Excel)
         "nf_ausbeute": 0.50,
         "nf_druck_bar": 12.0,
-        "nf_sec_kwh_m3_perm": 0.4074074074074074,
+        "nf_zulaufdruck_bar": 1.0,
+        "nf_pumpenwirkungsgrad": 0.75,
         "nf_ret_pfas20": 99.93656495603152,
         "nf_ret_pfas4": 99.9342645850452,
         "nf_ret_kurz": 99.93900353437465,
@@ -85,7 +86,10 @@ def standard_parameter():
 
         # FCDI
         "fcdi_ausbeute": 0.50,
-        "fcdi_sec_kwh_m3_dil": 2.542,
+        # E190(TP05)13-3, Laborwerte FCDI, Realwasser C-A-C (Zeile 40)
+        "fcdi_labor_spannung_v": 1.23,
+        "fcdi_labor_strom_a": 0.124,
+        "fcdi_labor_diluat_ml_min": 1.0,
         "fcdi_ret_pfas20": 92.26966252703338,
         "fcdi_ret_pfas4": 76.01726929303831,
         "fcdi_ret_kurz": 93.42679843714089,
@@ -171,6 +175,18 @@ def simuliere(p):
     y_nf = float(np.clip(p["nf_ausbeute"], 0.05, 0.99))
     y_fcdi = float(np.clip(p["fcdi_ausbeute"], 0.05, 0.99))
 
+    # NF: gesamter Zulauf wird ohne Energierückgewinnung verdichtet.
+    delta_p_bar = p["nf_druck_bar"] - p["nf_zulaufdruck_bar"]
+    eta = p["nf_pumpenwirkungsgrad"]
+    if delta_p_bar < 0 or not 0 < eta <= 1:
+        raise ValueError("Druckdifferenz und Pumpenwirkungsgrad prüfen.")
+    nf_sec = delta_p_bar / (36.0 * eta * y_nf)
+
+    # FCDI: elektrische Laborleistung je Diluatstrom am selben Betriebspunkt.
+    labor_kw = p["fcdi_labor_spannung_v"] * p["fcdi_labor_strom_a"] / 1000.0
+    labor_m3_h = p["fcdi_labor_diluat_ml_min"] * 60.0 / 1e6
+    fcdi_sec = labor_kw / labor_m3_h
+
     q_nf_perm = q_fcdi_dil = q_fcdi_konz = q_ads = q_prod = 0.0
     c_pfas20_end = c_pfas4_end = c_kurz_end = c_lang_end = c_csb_end = 0.0
     energie_kwh_h = 0.0
@@ -213,7 +229,7 @@ def simuliere(p):
         c_lang_end = (q_fcdi_dil * c_lang_dil + q_ads * c_lang_ads) / q_prod
         c_csb_end = (q_fcdi_dil * c_csb_dil + q_ads * c_csb_ads) / q_prod
 
-        energie_kwh_h = q_fcdi_dil * p["fcdi_sec_kwh_m3_dil"]
+        energie_kwh_h = q_fcdi_dil * fcdi_sec
         ak_pfas_t_a, _ = _ak_verbrauch_pfas(q_ads, c_pfas20_dil, c_pfas20_ads)
         ak_csb_t_a = _ak_verbrauch_csb(q_ads, c_csb_dil, c_csb_ads, p["csb_qe_mg_g"])
 
@@ -247,7 +263,7 @@ def simuliere(p):
         c_lang_end = (q_nf_perm * c_lang_perm + q_ads * c_lang_ads) / q_prod
         c_csb_end = (q_nf_perm * c_csb_perm + q_ads * c_csb_ads) / q_prod
 
-        energie_kwh_h = q_nf_perm * p["nf_sec_kwh_m3_perm"]
+        energie_kwh_h = q_nf_perm * nf_sec
         ak_pfas_t_a, _ = _ak_verbrauch_pfas(q_ads, c_pfas20_konz, c_pfas20_ads)
         ak_csb_t_a = _ak_verbrauch_csb(q_ads, c_csb_konz, c_csb_ads, p["csb_qe_mg_g"])
 
@@ -282,7 +298,7 @@ def simuliere(p):
         c_lang_end = (q_nf_perm * c_lang_perm + q_fcdi_dil * c_lang_dil) / q_prod
         c_csb_end = (q_nf_perm * c_csb_perm + q_fcdi_dil * c_csb_dil) / q_prod
 
-        energie_kwh_h = q_nf_perm * p["nf_sec_kwh_m3_perm"] + q_fcdi_dil * p["fcdi_sec_kwh_m3_dil"]
+        energie_kwh_h = q_nf_perm * nf_sec + q_fcdi_dil * fcdi_sec
 
     elif konzept == "nf_fcdi_ads":
         q_nf_perm = q_feed * y_nf
@@ -322,7 +338,7 @@ def simuliere(p):
         c_lang_end = (q_nf_perm * c_lang_perm + q_fcdi_dil * c_lang_dil + q_ads * c_lang_ads) / q_prod
         c_csb_end = (q_nf_perm * c_csb_perm + q_fcdi_dil * c_csb_dil + q_ads * c_csb_ads) / q_prod
 
-        energie_kwh_h = q_nf_perm * p["nf_sec_kwh_m3_perm"] + q_fcdi_dil * p["fcdi_sec_kwh_m3_dil"]
+        energie_kwh_h = q_nf_perm * nf_sec + q_fcdi_dil * fcdi_sec
         ak_pfas_t_a, _ = _ak_verbrauch_pfas(q_ads, c_pfas20_dil, c_pfas20_ads)
         ak_csb_t_a = _ak_verbrauch_csb(q_ads, c_csb_dil, c_csb_ads, p["csb_qe_mg_g"])
 
@@ -415,14 +431,14 @@ def simuliere(p):
         perm = Strom(q_nf_perm, c_pfas20_perm, c_pfas4_perm, c_csb_perm)
         konz = Strom(q_nf_konz, c_pfas20_konz, c_pfas4_konz, c_csb_konz)
         stroeme.update({"NF-Permeat": perm, "NF-Konzentrat": konz})
-        stufen["NF"] = (zulauf, perm, p["nf_sec_kwh_m3_perm"])
+        stufen["NF"] = (zulauf, perm, nf_sec)
         zulauf = konz
     if "fcdi" in konzept:
         dil = Strom(q_fcdi_dil, c_pfas20_dil, c_pfas4_dil, c_csb_dil)
         # Für das FCDI-Konzentrat liefert der Rechenkern nur den Volumenstrom.
         stroeme["FCDI-Diluat"] = dil
         stroeme["FCDI-Konzentrat"] = Strom(q_fcdi_konz, np.nan, np.nan, np.nan)
-        stufen["FCDI"] = (zulauf, dil, p["fcdi_sec_kwh_m3_dil"])
+        stufen["FCDI"] = (zulauf, dil, fcdi_sec)
         # Die bestehende ADS-Rechnung verwendet die Konzentrationen des Diluats.
         zulauf = dil._replace(q=q_fcdi_konz)
     if "ads" in konzept:
@@ -721,8 +737,8 @@ def stufenvergleich(titel, ergebnis, strompreis):
             "Rückhalt PFAS-4 [%]": rueckhalt(zulauf.pfas4, ablauf.pfas4),
             "Rückhalt CSB [%]": rueckhalt(zulauf.csb, ablauf.csb),
             "Ausbeute [%]": 100 * ablauf.q / zulauf.q,
-            "PFAS-20 [ng/L]": ablauf.pfas20, "PFAS-4 [ng/L]": ablauf.pfas4,
-            "CSB [mg/L]": ablauf.csb, "AK-Verbrauch [t/a]": ak, "Kosten [€/m³]": kosten,
+            "PFAS-20 im Produktwasser [ng/L]": ablauf.pfas20, "PFAS-4 im Produktwasser [ng/L]": ablauf.pfas4,
+            "CSB im Produktwasser [mg/L]": ablauf.csb, "AK-Verbrauch [t/a]": ak, "Kosten [€/m³]": kosten,
         }
 
     zeilen = []
@@ -815,12 +831,19 @@ with st.sidebar.expander("Zulaufkonzentrationen", expanded=True):
 # 8. SIDEBAR: MENGENSTRÖME UND ENERGIE
 # =========================================================
 
-with st.sidebar.expander("Mengenströme & Energie", expanded=True):
+with st.sidebar.expander("Mengenströme & Betriebsparameter", expanded=True):
     q_feed = st.slider("Zulaufvolumenstrom Q_Feed (m³/h)", 1.0, 100.0, 10.0, 1.0)
     nf_ausbeute = st.slider("NF-Ausbeute Y_NF", 0.20, 0.90, 0.50, 0.05)
+    nf_druck = st.number_input(
+        "NF-Betriebsdruck (bar)", min_value=p_basis["nf_zulaufdruck_bar"],
+        value=p_basis["nf_druck_bar"], step=0.5,
+        help="Für die Pumpenleistung zählt die Druckerhöhung gegenüber 1 bar Zulaufdruck. "
+             "Die gemessenen Rückhalte bleiben konstant.")
+    nf_eta_prozent = st.number_input(
+        "NF-Pumpenwirkungsgrad (%)", min_value=1.0, max_value=100.0,
+        value=100.0 * p_basis["nf_pumpenwirkungsgrad"], step=1.0)
     fcdi_ausbeute = st.slider("FCDI-Ausbeute Y_FCDI", 0.20, 0.90, 0.50, 0.05)
-    nf_sec = st.number_input("Spez. Energie NF (kWh/m³ Permeat)", 0.0, 10.0, 0.4074, 0.05)
-    fcdi_sec = st.number_input("Spez. Energie FCDI (kWh/m³ Diluat)", 0.0, 20.0, 2.542, 0.1)
+
 
 
 with st.sidebar.expander("Aktivkohle (ADS)", expanded=False):
@@ -849,8 +872,8 @@ p_basis.update({
     "feed": feed,
     "nf_ausbeute": nf_ausbeute,
     "fcdi_ausbeute": fcdi_ausbeute,
-    "nf_sec_kwh_m3_perm": nf_sec,
-    "fcdi_sec_kwh_m3_dil": fcdi_sec,
+    "nf_druck_bar": nf_druck,
+    "nf_pumpenwirkungsgrad": nf_eta_prozent / 100.0,
     "csb_qe_mg_g": csb_qe,
     "strompreis_eur_kwh": strompreis,
     "gak_preis_eur_kg": gak_preis,
@@ -1066,13 +1089,18 @@ with tab_vgl:
         st.dataframe(tabelle, width="stretch", hide_index=True,
                      height=38 + 35 * len(ansicht),
                      column_config={"Konzept": st.column_config.TextColumn(pinned=True),
-                                    "Stufe": st.column_config.TextColumn(pinned=True)})
+                                    "Stufe": st.column_config.TextColumn(pinned=True),
+                                    **{col: st.column_config.TextColumn(width="medium")
+                                       for col in ansicht.columns if "Produktwasser" in col}})
         st.caption("Die Konzentrationen gelten für den jeweiligen Stufenausgang bzw. das Endwasser. "
                    "Rückhalt und Ausbeute beziehen sich je Stufe auf ihren Zulauf, insgesamt auf das "
                    "Rohwasser. Bei einer Zulaufkonzentration von null ist der Rückhalt undefiniert (–).")
         st.caption("SEC und Kosten gelten je m³ Permeat, Diluat oder ADS-Ablauf, in den Gesamtzeilen "
                    "je m³ Rohwasser. Für ADS berücksichtigt das Modell nur Aktivkohlekosten. "
                    "Nach FCDI rechnet ADS mit dem Konzentratvolumen und den Diluatkonzentrationen.")
+        st.caption("Die NF-SEC berücksichtigt Druckerhöhung, Pumpenwirkungsgrad und Ausbeute. "
+                   "Die FCDI-SEC je m³ Diluat basiert auf dem Laborbetriebspunkt "
+                   "(1,23 V, 0,124 A, 1 mL/min) und bleibt bei geänderter Ausbeute konstant.")
         st.download_button(
             "Konzeptvergleich als CSV herunterladen",
             data=df_vgl.to_csv(index=False, sep=";", decimal=",", float_format="%.6f").encode("utf-8-sig"),
